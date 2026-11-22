@@ -20,6 +20,7 @@ import {
 } from "@/src/lib/types";
 import { ChartBarComponent } from "./components/ChartBarComponent";
 import { ChartLineComponent } from "./components/ChartLineComponent";
+import { recentYears } from "./yearData";
 import { MainLayout } from "@/src/layouts/MainLayout";
 const schema = z.object({
   chartBarFile: z
@@ -189,14 +190,8 @@ export default function Charts() {
                 {years ? (
                   <>
                     <ChartLineComponent
-                      dataListName="Últimos 10 anos"
-                      chartBarData={[...years.years]
-                        .sort((a, b) => Number(a.label) - Number(b.label))
-                        .slice(-10)
-                        .map((item) => ({
-                          name: String(item.label),
-                          count: item.count,
-                        }))}
+                      dataListName="10 anos mais recentes na base"
+                      chartBarData={recentYears(years.years)}
                     />
                     <DownloadButton
                       onClick={() =>
