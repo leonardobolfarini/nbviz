@@ -105,6 +105,36 @@ function ThreeSetVenn({ rows }: { rows: VennRow[] }) {
   );
 }
 
+function SingleSetVenn({ rows, source }: { rows: VennRow[]; source: string }) {
+  return (
+    <svg
+      viewBox="0 0 760 420"
+      className="h-full w-full"
+      role="img"
+      aria-label={`Diagrama de ${databaseLabels[source]}`}
+    >
+      <circle
+        cx="380"
+        cy="210"
+        r="150"
+        fill="#3b82f6"
+        fillOpacity="0.35"
+        stroke="#2563eb"
+        strokeWidth="2"
+      />
+      <text
+        x="380"
+        y="45"
+        textAnchor="middle"
+        className="fill-slate-700 text-base font-semibold"
+      >
+        {databaseLabels[source]}
+      </text>
+      <Value x={380} y={216} value={countFor(rows, [source])} />
+    </svg>
+  );
+}
+
 function TwoSetVenn({ rows, sources }: { rows: VennRow[]; sources: string[] }) {
   const [first, second] = sources;
   const firstOnly = countFor(rows, [first]);
@@ -159,10 +189,14 @@ export function VennSection({ rows }: { rows: VennRow[] }) {
     rows.some((row) => row.combination.split("+").includes(source)),
   );
 
+  if (sources.length === 0) return null;
+
   return (
     <section className="rounded-xl border border-slate-200 bg-slate-100 p-5">
       <div className="h-[520px] w-full">
-        {sources.length === 3 ? (
+        {sources.length === 1 ? (
+          <SingleSetVenn rows={rows} source={sources[0]} />
+        ) : sources.length === 3 ? (
           <ThreeSetVenn rows={rows} />
         ) : (
           <TwoSetVenn rows={rows} sources={sources} />
