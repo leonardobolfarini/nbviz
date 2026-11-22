@@ -11,11 +11,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY api/requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY nbviz_scientometric_tools /tmp/nbviz_scientometric_tools
+RUN pip install --no-cache-dir --no-deps /tmp/nbviz_scientometric_tools \
+    && rm -rf /tmp/nbviz_scientometric_tools
+
+COPY api/ .
 
 EXPOSE 5009
 

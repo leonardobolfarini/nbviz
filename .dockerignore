@@ -1,0 +1,12 @@
+**/.git
+**/.env
+**/.env.*
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+**/venv
+**/.venv
+api/storage
+nbviz_scientometric_tools/build
+nbviz_scientometric_tools/dist
+nbviz_scientometric_tools/*.egg-info

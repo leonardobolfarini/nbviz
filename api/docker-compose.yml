@@ -1,6 +1,8 @@
 services:
   # backend:
-  #   build: .
+  #   build:
+  #     context: ..
+  #     dockerfile: api/Dockerfile
   #   env_file: .env
   #   environment:
   #     POSTGRESQL_HOST: db
@@ -14,7 +16,9 @@ services:
   #     - redis
 
   worker:
-    build: .
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
     command: python worker.py
     env_file: .env
     environment:
