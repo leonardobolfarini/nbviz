@@ -5,7 +5,7 @@ API REST do NBViz para integrar, padronizar e analisar dados bibliográficos de 
 ## Recursos
 
 - Cadastro e autenticação de usuários com JWT.
-- Integração de pelo menos duas fontes bibliográficas em uma única análise.
+- Formatação de uma fonte bibliográfica ou integração de várias fontes em uma única análise.
 - Normalização dos campos e remoção de duplicidades.
 - Arquivo consolidado, arquivo com registros removidos e dados para diagrama de Venn.
 - Geração de redes de coautoria e de palavras-chave, com download em formato Pajek (`.net`).
@@ -80,10 +80,12 @@ O `Dockerfile` cria a imagem da API; o `docker-compose.yml` sobe PostgreSQL, Red
 docker compose up --build
 ```
 
+O build usa a biblioteca local `nbviz_scientometric_tools` do repositório, garantindo que a API e o worker recebam a mesma versão. Após alterar o backend ou a biblioteca, recrie o worker com `docker compose up -d --build worker`.
+
 O serviço HTTP `backend` está comentado no arquivo Compose. Para expor a API também pelo Compose, habilite esse serviço ou execute a imagem separadamente:
 
 ```bash
-docker build -t nbviz-api .
+docker build -f Dockerfile -t nbviz-api ..
 docker run --env-file .env -p 5009:5009 nbviz-api
 ```
 
@@ -144,7 +146,7 @@ curl -X POST http://127.0.0.1:5009/standardize_authors \
 
 ### Processar e integrar fontes
 
-`POST /process` recebe `multipart/form-data`. Informe pelo menos duas fontes dentre `scopusFile`, `wosFile` e `searchTerm`.
+`POST /process` recebe `multipart/form-data`. Informe pelo menos uma fonte dentre `scopusFile`, `wosFile` e `searchTerm`. Uma fonte é formatada e desduplicada; duas ou mais também são combinadas.
 
 | Campo          | Tipo    | Obrigatório | Descrição                                                              |
 | -------------- | ------- | ----------- | ---------------------------------------------------------------------- |
@@ -153,6 +155,7 @@ curl -X POST http://127.0.0.1:5009/standardize_authors \
 | `searchTerm`   | texto   | Condicional | Consulta para recuperar trabalhos no OpenAlex.                         |
 | `outputFormat` | texto   | Sim         | `scopus`, `openalex` ou `wos`. Define o formato do arquivo resultante. |
 | `limit`        | inteiro | Não         | Limite de resultados ao consultar o OpenAlex.                          |
+| `fullReferences` | texto | Não | `true` consulta os metadados das referências da OpenAlex. Faz chamadas adicionais, aumentando o tempo e o consumo da cota de API. Identificadores não encontrados são preservados. |
 
 Exemplo:
 
@@ -163,6 +166,8 @@ curl -X POST http://127.0.0.1:5009/process \
   -F "wosFile=@wos.txt" \
   -F "outputFormat=scopus"
 ```
+
+Os arquivos gerados podem ser baixados no formato original ou em ZIP por `GET /download/<arquivo>?format=zip`. O ZIP é preparado durante o processamento; para arquivos mais antigos ou gerados por outras funções, é criado no primeiro download. A API aceita requisições parciais para permitir a retomada quando o navegador ou cliente oferecer suporte.
 
 A resposta é `202 Accepted` e contém os identificadores da análise e do job. Consulte `GET /analyses/<analysis_id>` até que `status` seja `finished` ou `error`.
 
@@ -197,6 +202,17 @@ Envie `chartBarFile` para `POST /chart_bar`. A resposta contém contagens de aut
 - Resultados: `storage/analyses/`.
 - Os arquivos de saída expiram após três horas. O registro da análise permanece no banco com suas URLs, que podem então apontar para arquivos indisponíveis.
 - Deixe `START_FILE_CLEANUP=true` em apenas um processo da implantação para evitar rotinas de limpeza duplicadas.
+
+## Medição de desempenho
+
+As mensagens `[TEMPO]` aparecem na saída da API ou do worker (no terminal local ou nos logs do contêiner). Cada linha indica operação, etapa, resultado e duração em segundos, medida com `perf_counter`. Mesclagem e tesauro incluem o identificador da análise para relacionar as etapas.
+
+- A API registra o tempo de envio para a fila, a unificação de arquivos, a geração de redes e as estatísticas, com tempos das etapas relevantes.
+- O worker registra leitura e tratamento por base, consulta à OpenAlex, fusão e desduplicação, gravação e tempo total da mesclagem. Também registra padronização e gravação do tesauro.
+- O total do worker começa quando ele recebe a tarefa: não inclui a espera na fila. O tempo de envio à API e o tempo do worker são medições separadas. A consulta à OpenAlex inclui tempo de rede e resposta do serviço.
+- As medições de redes e estatísticas são do backend: não incluem transferência completa ao navegador nem renderização no frontend. O tempo de unificação e gravação inclui a execução adiada do Polars.
+
+Para comparar ambientes, utilize os mesmos arquivos, fontes e formatos, execute várias vezes e registre as configurações do computador e servidor. Evite incluir chaves, termos de busca ou dados pessoais nos registros dos resultados.
 
 ## Estrutura
 
