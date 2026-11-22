@@ -4,6 +4,7 @@ import uuid
 from flask import Blueprint, jsonify, request
 from src.utils.constants import LABEL_MAP, OUTPUT_FOLDER
 from src.utils.expections import NotImplementedYet
+from src.utils.timing import measure, timed
 from werkzeug.utils import secure_filename
 
 import nbviz_scientometric_tools as st
@@ -102,6 +103,7 @@ def compact_graph_for_rendering(graph_data):
 
 
 @analytics_bp.route("/graph", methods=["POST"])
+@timed("rede")
 def get_graph_format():
     if "graphFile" not in request.files:
         return "Arquivos de entrada necessários.", 400
@@ -120,23 +122,29 @@ def get_graph_format():
         if graph_type not in ["coauthorship", "keywords"]:
             raise ValueError("Only coauthorship and keyword graphs are implemented.")
 
-        if file_extension == ".txt":
-            col = "AU" if graph_type == "coauthorship" else "DE"
-            df = st.read_wos_file(graph_file)
-        elif file_extension == ".csv":
-            col = "Authors" if graph_type == "coauthorship" else "Author Keywords"
-            df = st.read_scopus_file(graph_file)
-        else:
-            raise ValueError
+        with measure("rede", "leitura", tipo=graph_type):
+            if file_extension == ".txt":
+                col = "AU" if graph_type == "coauthorship" else "DE"
+                df = st.read_wos_file(graph_file)
+            elif file_extension == ".csv":
+                col = "Authors" if graph_type == "coauthorship" else "Author Keywords"
+                df = st.read_scopus_file(graph_file)
+            else:
+                raise ValueError
 
         separators = [";"] if col in ["Authors", "AU"] else [";", ",", "and"]
-        complete_graph = st.graph_formatter(df, col, separators)
-        file_name = save_pajek_graph(complete_graph, graph_type)
-        preview_graph = compact_graph_for_rendering(complete_graph)
+        with measure("rede", "geracao", tipo=graph_type, registros=df.height):
+            complete_graph = st.graph_formatter(df, col, separators)
+        with measure("rede", "gravacao_pajek", tipo=graph_type, vertices=len(complete_graph["nodes"]), arestas=len(complete_graph["edges"])):
+            file_name = save_pajek_graph(complete_graph, graph_type)
+        with measure("rede", "simplificacao", tipo=graph_type):
+            preview_graph = compact_graph_for_rendering(complete_graph)
         preview_graph["download_url"] = f"/download/{file_name}"
         preview_graph["file_name"] = file_name
 
-        return jsonify(preview_graph)
+        with measure("rede", "serializacao_json", tipo=graph_type):
+            response = jsonify(preview_graph)
+        return response
 
     except ValueError as e:
         return f"File extension not supported: {str(e)}", 404
@@ -149,6 +157,7 @@ def get_graph_format():
 
 
 @analytics_bp.route("/chart_bar", methods=["POST"])
+@timed("estatisticas")
 def get_chart_format():
     if "chartBarFile" not in request.files:
         return "Arquivos de entrada necessários.", 400
@@ -159,14 +168,15 @@ def get_chart_format():
     file_extension = file_extension.lower()
 
     try:
-        if file_extension == ".txt":
-            cols = ["AU", "DE", "SO", "PY"]
-            df = st.read_wos_file(chart_bar_file)
-        elif file_extension == ".csv":
-            cols = ["Authors", "Author Keywords", "Source title", "Year"]
-            df = st.read_scopus_file(chart_bar_file)
-        else:
-            raise ValueError
+        with measure("estatisticas", "leitura"):
+            if file_extension == ".txt":
+                cols = ["AU", "DE", "SO", "PY"]
+                df = st.read_wos_file(chart_bar_file)
+            elif file_extension == ".csv":
+                cols = ["Authors", "Author Keywords", "Source title", "Year"]
+                df = st.read_scopus_file(chart_bar_file)
+            else:
+                raise ValueError
 
         chart_data_return = []
         for col in cols:
@@ -174,11 +184,14 @@ def get_chart_format():
             if col in ["Author Keywords", "DE"]:
                 separators = [";", ",", "and"]
 
-            chart_data = st.get_counts(df, col, "label", separators)
+            with measure("estatisticas", "contagem", campo=LABEL_MAP.get(col, col), registros=df.height):
+                chart_data = st.get_counts(df, col, "label", separators)
             json_key = LABEL_MAP.get(col, col.lower())
             chart_data_return.append({json_key: chart_data})
 
-        return jsonify(chart_data_return)
+        with measure("estatisticas", "serializacao_json"):
+            response = jsonify(chart_data_return)
+        return response
 
     except ValueError as e:
         return f"File extension not supported: {str(e)}", 404
