@@ -287,8 +287,8 @@ export default function ProfilePage() {
                 const isOpen = openAnalysis === a.id;
                 const files = [
                   a.download_url && {
-                    label: a.download_url.includes("autores_padronizados_")
-                      ? "Autores padronizados"
+                    label: (a.download_url.includes("autores_padronizados_") || a.download_url.includes("tesauro_padronizado_"))
+                      ? "Tesauro padronizado"
                       : "Mesclagem",
                     url: a.download_url,
                   },
@@ -376,13 +376,20 @@ export default function ProfilePage() {
                               <p className="mt-4 truncate text-sm font-semibold text-slate-700">
                                 {file.url.split("/").pop()}
                               </p>
-                              <a
-                                href={`/api/proxy${file.url}`}
-                                download
-                                className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-900"
-                              >
-                                <DownloadSimple size={17} /> Baixar
-                              </a>
+                              <div className="mt-4 flex flex-wrap items-center gap-4">
+                                <a
+                                  href={`/api/proxy${file.url}?format=zip`}
+                                  className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-900"
+                                >
+                                  <DownloadSimple size={17} /> Baixar ZIP
+                                </a>
+                                <a
+                                  href={`/api/proxy${file.url}`}
+                                  className="text-sm font-medium text-slate-600 hover:text-slate-900"
+                                >
+                                  Baixar original
+                                </a>
+                              </div>
                             </div>
                           ))}
                         </div>

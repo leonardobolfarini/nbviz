@@ -9,10 +9,10 @@ from .analysis import (
 )
 from .count_data import get_counts
 from .graph import graph_formatter
-from .tesauro import authors_standardization, read_tesauro
 from .openalex import (
     construct_abstract,
     fetch_openalex_works,
     format_openalex_response,
     oa_name_format,
 )
+from .tesauro import authors_standardization, keywords_standardization, read_tesauro

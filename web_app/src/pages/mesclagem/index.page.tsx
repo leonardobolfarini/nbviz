@@ -1,4 +1,4 @@
-import { MergeFiles } from "@/src/api/send-merge-files";
+import { getUploadState, MergeFiles, subscribeToUpload } from "@/src/api/send-merge-files";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowRight,
@@ -10,7 +10,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import type { GetServerSideProps } from "next";
 import Head from "next/head";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { InputCard } from "./components/InputCard";
@@ -23,10 +23,15 @@ const schema = z.object({
   scopusFile: z.any().optional(),
   wosFile: z.any().optional(),
   searchTerm: z.string().optional(),
-  limit: z.coerce.number().int().positive().optional(),
+  limit: z.preprocess(
+    (value) => value === "" || value == null ? undefined : Number(value),
+    z.number().int().positive().optional(),
+  ),
+  fullReferences: z.boolean().optional(),
   outputFormat: z.enum(["scopus", "wos", "openalex"]),
 });
 type FormData = z.infer<typeof schema>;
+const serverUploadState = { active: false, progress: null };
 
 export const getServerSideProps: GetServerSideProps = async ({
   req,
@@ -69,10 +74,15 @@ export const getServerSideProps: GetServerSideProps = async ({
 
 export default function MergePage() {
   const { user } = useAuth();
+  const { active: uploadActive, progress: uploadProgress } = useSyncExternalStore(
+    subscribeToUpload,
+    getUploadState,
+    () => serverUploadState,
+  );
 
   const [selected, setSelected] = useState({
-    scopus: true,
-    wos: true,
+    scopus: false,
+    wos: false,
     openalex: false,
   });
 
@@ -95,28 +105,36 @@ export default function MergePage() {
     setSelected((old) => ({ ...old, [key]: !old[key] }));
 
   async function submit(data: FormData) {
-    if (count < 2) return;
+    if (count < 1 || uploadActive) return;
+    if ((selected.scopus && !data.scopusFile?.[0]) || (selected.wos && !data.wosFile?.[0])) {
+      toast.error("Selecione um arquivo para cada base marcada.");
+      return;
+    }
+    if (selected.openalex && !data.searchTerm?.trim()) {
+      toast.error("Informe o termo de busca da OpenAlex.");
+      return;
+    }
 
-    const result = await mutateAsync({
-      title: data.title,
-      scopusFile: selected.scopus ? data.scopusFile?.[0] : undefined,
-      wosFile: selected.wos ? data.wosFile?.[0] : undefined,
-      searchTerm: selected.openalex ? data.searchTerm : undefined,
-      limit: selected.openalex ? data.limit : undefined,
-      outputFormat: data.outputFormat,
-    });
-
-    if (result == 500) {
+    try {
+      await mutateAsync({
+        title: data.title,
+        scopusFile: selected.scopus ? data.scopusFile?.[0] : undefined,
+        wosFile: selected.wos ? data.wosFile?.[0] : undefined,
+        searchTerm: selected.openalex ? data.searchTerm?.trim() : undefined,
+        limit: selected.openalex ? data.limit : undefined,
+        fullReferences: selected.openalex && !!data.fullReferences,
+        outputFormat: data.outputFormat,
+      });
+    } catch (error) {
       toast.error(
-        "Não foi possível realizar a mesclagem, entre em contato com o suporte nbviz.suporte@gmail.com",
+        error instanceof Error ? error.message : "Não foi possível enviar os arquivos. Tente novamente.",
         { richColors: true },
       );
-
       return;
     }
 
     toast.success(
-      'Mesclagem enviada para a fila. Esse processo pode levar alguns minutos. Acompanhe o progresso na página "Meu Perfil"',
+      'Processamento enviado para a fila. Esse processo pode levar alguns minutos. Acompanhe o progresso na página "Meu Perfil"',
       { richColors: true },
     );
   }
@@ -124,7 +142,7 @@ export default function MergePage() {
   return (
     <MainLayout>
       <Head>
-        <title>NBVIZ | Mesclagem</title>
+        <title>NBVIZ | Mesclar ou formatar bases</title>
       </Head>
       <form
         onSubmit={handleSubmit(submit)}
@@ -134,15 +152,15 @@ export default function MergePage() {
           <div className="flex items-center gap-3">
             <Database size={30} className="text-blue-600" />
             <h1 className="text-3xl font-bold text-slate-800">
-              Mesclagem de Bases
+              Mesclar ou formatar bases
             </h1>
           </div>
           <p className="mt-2 text-slate-500">
-            Escolha pelo menos duas fontes para criar uma base unificada.
+            Escolha uma fonte para formatar e remover duplicatas, ou duas ou mais para combinar as bases.
           </p>
         </header>
         <label className="block max-w-xl text-sm font-medium text-slate-700">
-          Título da mesclagem
+          Título do processamento
           <input
             className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
             placeholder="Ex.: Produção científica sobre mudanças climáticas"
@@ -154,10 +172,9 @@ export default function MergePage() {
             </span>
           )}
         </label>
-        {count < 2 && (
+        {count < 1 && (
           <div className="flex items-center gap-3 rounded-lg border border-orange-200 bg-orange-50 p-4 text-orange-800">
-            <Warning size={23} /> Escolha pelo menos duas fontes para realizar a
-            mesclagem.
+            <Warning size={23} /> Escolha pelo menos uma fonte para continuar.
           </div>
         )}
         <div className="grid gap-5 lg:grid-cols-3">
@@ -249,6 +266,13 @@ export default function MergePage() {
                   {...register("limit")}
                 />
               </label>
+              <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-slate-700">
+                <input type="checkbox" className="mt-1" {...register("fullReferences")} />
+                <span>
+                  <span className="block font-semibold">Buscar referências completas</span>
+                  Essa opção faz consultas adicionais à OpenAlex e pode aumentar bastante o tempo de processamento e o consumo da sua cota de API.
+                </span>
+              </label>
               <p className="flex items-center gap-2 text-sm text-slate-500">
                 <MagnifyingGlass size={17} /> Máximo permitido: 100.000 works
               </p>
@@ -287,14 +311,31 @@ export default function MergePage() {
             </label>
             <button
               type="submit"
-              disabled={isSubmitting || count < 2}
+              disabled={isSubmitting || uploadActive || count < 1}
               className="flex items-center justify-center gap-2 rounded-lg bg-black px-8 py-4 font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {isSubmitting ? "Processando..." : "Mesclar bases"}
+              {isSubmitting || uploadActive ? "Enviando..." : count === 1 ? "Formatar base" : "Mesclar bases"}
               <ArrowRight size={20} />
             </button>
           </div>
         </div>
+        {uploadActive && uploadProgress && (
+          <div role="status" aria-live="polite" className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-slate-700">
+            {uploadProgress.total && uploadProgress.loaded >= uploadProgress.total ? (
+              <p>Arquivos enviados. Aguardando o servidor confirmar a entrada na fila...</p>
+            ) : (
+              <>
+                <p>
+                  Enviando arquivos ao servidor
+                  {uploadProgress.total ? `: ${Math.min(100, Math.floor((uploadProgress.loaded / uploadProgress.total) * 100))}%` : "..."}
+                </p>
+                {uploadProgress.total && (
+                  <progress className="mt-2 w-full" value={uploadProgress.loaded} max={uploadProgress.total} aria-label="Progresso do envio" />
+                )}
+              </>
+            )}
+          </div>
+        )}
         {errors.root && <p className="text-red-600">{errors.root.message}</p>}
       </form>
     </MainLayout>

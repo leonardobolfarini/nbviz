@@ -104,6 +104,74 @@ class StandardizeAuthorsTests(unittest.TestCase):
             self.assertEqual(analysis.status, 'error')
             self.assertFalse(input_folder.exists())
 
+    def test_both_thesauri_are_queued_and_validated(self):
+        with tempfile.TemporaryDirectory() as folder, patch('src.routes.files.INPUT_FOLDER', folder), patch('src.routes.files.db') as db, patch('src.routes.files.processing_queue') as queue, patch('src.routes.files.Analyses') as analysis_cls:
+            db.session.scalars.return_value.one.return_value = SimpleNamespace(id=uuid4())
+            analysis_cls.return_value = SimpleNamespace(id=uuid4(), status='pending')
+            queue.enqueue.return_value.id = 'job-id'
+            response = self.client.post('/standardize_authors', headers=self.headers, data={
+                'file': (BytesIO(b'Authors,Author Keywords\nAntigo,Antigo\n'), 'dados.csv'),
+                'authorsThesaurusFile': (BytesIO(self.thesaurus), 'autores.txt'),
+                'keywordsThesaurusFile': (BytesIO(self.thesaurus), 'palavras.txt'),
+                'databaseType': 'scopus',
+            })
+            self.assertEqual(response.status_code, 202)
+            args = queue.enqueue.call_args.args
+            self.assertEqual(Path(args[3]).read_bytes(), self.thesaurus)
+            self.assertEqual(Path(args[6]).read_bytes(), self.thesaurus)
+
+    def test_worker_applies_both_thesauri_to_both_formats(self):
+        processing = self.processing
+        for database, content, columns, separator in [
+            ('scopus', b'Authors,Author Keywords,Title\nAntigo,velho,Teste\n', ('Authors', 'Author Keywords'), ','),
+            ('wos', b'AU\tDE\tTI\nAntigo\tvelho\tTeste\n', ('AU', 'DE'), '\t'),
+        ]:
+            with self.subTest(database=database), tempfile.TemporaryDirectory() as folder, patch.object(processing, 'OUTPUT_FOLDER', folder), patch.object(processing, 'db') as db:
+                input_folder = Path(folder) / 'input'
+                input_folder.mkdir()
+                data, authors, keywords = (input_folder / name for name in ('data', 'authors', 'keywords'))
+                data.write_bytes(content)
+                authors.write_bytes(self.thesaurus)
+                keywords.write_bytes(b'Header\nnovo | [velho]\n')
+                analysis = SimpleNamespace(id=uuid4(), status='pending')
+                db.session.get.return_value = analysis
+                processing.process_thesaurus(str(analysis.id), str(data), str(authors), database, str(input_folder), str(keywords))
+                result = pl.read_csv(Path(folder) / Path(analysis.download_url).name, separator=separator)
+                self.assertEqual(result[columns[0]][0], 'Final')
+                self.assertEqual(result[columns[1]][0], 'novo')
+                self.assertEqual(result['TI' if database == 'wos' else 'Title'][0], 'Teste')
+                self.assertFalse(input_folder.exists())
+
+    def test_keywords_only_and_invalid_keywords_thesaurus(self):
+        processing = self.processing
+        with tempfile.TemporaryDirectory() as folder, patch.object(processing, 'OUTPUT_FOLDER', folder), patch.object(processing, 'db') as db:
+            input_folder = Path(folder) / 'input'
+            input_folder.mkdir()
+            data = input_folder / 'data'
+            keywords = input_folder / 'keywords'
+            data.write_bytes(b'Author Keywords\nvelho\n')
+            keywords.write_bytes(b'Header\nnovo | [velho]\n')
+            analysis = SimpleNamespace(id=uuid4(), status='pending')
+            db.session.get.return_value = analysis
+            processing.process_thesaurus(str(analysis.id), str(data), None, 'scopus', str(input_folder), str(keywords))
+            result = pl.read_csv(Path(folder) / Path(analysis.download_url).name)
+            self.assertEqual(result['Author Keywords'][0], 'novo')
+        with patch('src.routes.files.db') as db:
+            db.session.scalars.return_value.one.return_value = SimpleNamespace(id=uuid4())
+            response = self.client.post('/standardize_authors', headers=self.headers, data={
+                'file': (BytesIO(b'Author Keywords\nvelho\n'), 'dados.csv'),
+                'keywordsThesaurusFile': (BytesIO(b'Header\ninvalid\n'), 'palavras.txt'),
+                'databaseType': 'scopus',
+            })
+            self.assertEqual(response.status_code, 400)
+            db.session.add.assert_not_called()
+
+    def test_missing_thesaurus_rejected(self):
+        response = self.client.post('/standardize_authors', headers=self.headers, data={
+            'file': (BytesIO(b'Authors\nAntigo\n'), 'dados.csv'), 'databaseType': 'scopus',
+        })
+        self.assertEqual(response.status_code, 400)
+
     def test_conflicting_and_malformed_rules(self):
         for content in (b'Header\nA | [X]\nB | [X]\n', b'Header\nA | X\n'):
             with self.subTest(content=content), self.assertRaises(ValueError):

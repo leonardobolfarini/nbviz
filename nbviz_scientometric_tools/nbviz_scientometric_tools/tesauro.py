@@ -20,8 +20,12 @@ def read_tesauro(file) -> dict[str, str]:
 
         replaced_by = replaced_by.strip()
         replaceds = replaceds.strip()
-        if not replaced_by or not (replaceds.startswith("[") and replaceds.endswith("]")):
-            raise ValueError(f"Linha {index}: informe um nome e uma lista entre colchetes.")
+        if not replaced_by or not (
+            replaceds.startswith("[") and replaceds.endswith("]")
+        ):
+            raise ValueError(
+                f"Linha {index}: informe um nome e uma lista entre colchetes."
+            )
         replaceds = replaceds[1:-1]
         if not any(name.strip() for name in replaceds.split(";")):
             raise ValueError(f"Linha {index}: a lista de nomes está vazia.")
@@ -43,10 +47,10 @@ def read_tesauro(file) -> dict[str, str]:
 
 def authors_standardization(file, database, tesauro_file):
     if database == "wos":
-        df = read_wos_file(file)
+        df = file if isinstance(file, pl.DataFrame) else read_wos_file(file)
         authors = "AU"
     elif database == "scopus":
-        df = read_scopus_file(file)
+        df = file if isinstance(file, pl.DataFrame) else read_scopus_file(file)
         authors = "Authors"
     else:
         raise ValueError(f"Base de dados não suportada: {database}.")
@@ -62,4 +66,28 @@ def authors_standardization(file, database, tesauro_file):
         .list.eval(pl.element().str.strip_chars().replace(tesauro))
         .list.join("; ")
         .alias(authors)
+    )
+
+
+def keywords_standardization(file, database, tesauro_file):
+    if database == "wos":
+        df = file if isinstance(file, pl.DataFrame) else read_wos_file(file)
+        keywords = "DE"
+    elif database == "scopus":
+        df = file if isinstance(file, pl.DataFrame) else read_scopus_file(file)
+        keywords = "Author Keywords"
+    else:
+        raise ValueError(f"Base de dados não suportada: {database}.")
+
+    if keywords not in df.columns:
+        raise ValueError(f"O arquivo bibliográfico não contém a coluna {keywords!r}.")
+
+    tesauro = read_tesauro(tesauro_file)
+
+    return df.with_columns(
+        pl.col(keywords)
+        .str.split(";")
+        .list.eval(pl.element().str.strip_chars().replace(tesauro))
+        .list.join("; ")
+        .alias(keywords)
     )

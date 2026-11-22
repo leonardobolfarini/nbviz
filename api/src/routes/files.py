@@ -12,7 +12,8 @@ from src.utils.constants import (
     INPUT_FOLDER,
     OUTPUT_FOLDER,
 )
-from src.utils.expections import OutputFormatNotPassed
+from src.utils.timing import identify_analysis, measure, timed
+from src.utils.downloads import ensure_zip
 
 import nbviz_scientometric_tools as st
 
@@ -22,13 +23,15 @@ files_bp = Blueprint("files", __name__)
 
 @files_bp.route("/standardize_authors", methods=["POST"])
 @jwt_required()
+@timed("envio_tesauro")
 def standardize_authors():
     bibliographic_file = request.files.get("file")
-    thesaurus_file = request.files.get("thesaurusFile")
+    thesaurus_file = request.files.get("authorsThesaurusFile") or request.files.get("thesaurusFile")
+    keywords_file = request.files.get("keywordsThesaurusFile")
     database = request.form.get("databaseType")
 
-    if not bibliographic_file or not thesaurus_file:
-        return jsonify({"message": "Envie os arquivos 'file' e 'thesaurusFile'."}), 400
+    if not bibliographic_file or not (thesaurus_file or keywords_file):
+        return jsonify({"message": "Envie o arquivo bibliográfico e ao menos um tesauro."}), 400
     if database not in {"scopus", "wos"}:
         return jsonify({"message": "databaseType deve ser 'scopus' ou 'wos'."}), 400
 
@@ -39,10 +42,12 @@ def standardize_authors():
     input_folder = None
 
     try:
-        st.read_tesauro(thesaurus_file)
-        thesaurus_file.seek(0)
+        for uploaded in (thesaurus_file, keywords_file):
+            if uploaded:
+                st.read_tesauro(uploaded)
+                uploaded.seek(0)
         analysis = Analyses(
-            title="Tesauro de autores",
+            title="Tesauro de autores e palavras-chave",
             used_bases=["Scopus" if database == "scopus" else "Web of Science"],
             user_id=user.id,
         )
@@ -53,10 +58,14 @@ def standardize_authors():
         os.makedirs(input_folder, exist_ok=True)
 
         data_path = os.path.join(input_folder, "bibliographic")
-        thesaurus_path = os.path.join(input_folder, "thesaurus")
+        thesaurus_path = os.path.join(input_folder, "thesaurus") if thesaurus_file else None
+        keywords_path = os.path.join(input_folder, "keywords_thesaurus") if keywords_file else None
 
         bibliographic_file.save(data_path)
-        thesaurus_file.save(thesaurus_path)
+        if thesaurus_file:
+            thesaurus_file.save(thesaurus_path)
+        if keywords_file:
+            keywords_file.save(keywords_path)
 
         job = processing_queue.enqueue(
             "src.tasks.processing.process_thesaurus",
@@ -65,6 +74,7 @@ def standardize_authors():
             thesaurus_path,
             database,
             input_folder,
+            keywords_path,
         )
 
         return jsonify(
@@ -111,12 +121,18 @@ def download_file(file_name):
     if not os.path.exists(path):
         return jsonify({"message": "Arquivo não encontrado ou expirado."}), 404
 
-    resp = send_file(path, as_attachment=True, download_name=file_name)
+    if request.args.get("format") == "zip":
+        with measure("download", "compactacao", arquivo=file_name):
+            path = ensure_zip(path)
+        file_name = f"{file_name}.zip"
+
+    resp = send_file(path, as_attachment=True, download_name=file_name, conditional=True)
     resp.headers.add("Access-Control-Expose-Headers", "Content-Disposition")
     return resp
 
 
 @files_bp.route("/unify_files", methods=["POST"])
+@timed("unificacao")
 def merge_same_base_files():
     if "files" not in request.files:
         return jsonify(
@@ -126,21 +142,23 @@ def merge_same_base_files():
     files = request.files.getlist("files")
     database = request.form.get("databaseType")
 
-    if database == "wos":
-        dfs = [st.read_wos_file(f) for f in files]
-        file_name = f"wos_concat_{uuid.uuid4()}.txt"
-        configs = {"separator": "\t"}
-    elif database == "scopus":
-        dfs = [st.read_scopus_file(f) for f in files]
-        file_name = f"scopus_concat_{uuid.uuid4()}.csv"
-        configs = {"separator": ","}
-    else:
-        return jsonify({"message": "Not implemented yet."}), 500
+    with measure("unificacao", "leitura", base=database, arquivos=len(files)):
+        if database == "wos":
+            dfs = [st.read_wos_file(f) for f in files]
+            file_name = f"wos_concat_{uuid.uuid4()}.txt"
+            configs = {"separator": "\t"}
+        elif database == "scopus":
+            dfs = [st.read_scopus_file(f) for f in files]
+            file_name = f"scopus_concat_{uuid.uuid4()}.csv"
+            configs = {"separator": ","}
+        else:
+            return jsonify({"message": "Not implemented yet."}), 500
 
     output = os.path.join(OUTPUT_FOLDER, file_name)
     lazyframes = [df.lazy() for df in dfs]
     concat = st.merge_same_database(lazyframes)
-    concat.sink_csv(output, **configs)
+    with measure("unificacao", "uniao_e_gravacao", base=database, registros=sum(df.height for df in dfs)):
+        concat.sink_csv(output, **configs)
 
     return jsonify(
         {
@@ -152,36 +170,38 @@ def merge_same_base_files():
 
 @files_bp.route("/process", methods=["POST"])
 @jwt_required()
+@timed("envio_mesclagem")
 def process_files():
-    current_user = get_jwt_identity()
-    user = db.session.scalars(db.select(Users).where(Users.email == current_user)).one()
-
-    analyse_title = request.form.get("title")
-    scopus_file = request.files.get("scopusFile")
-    wos_file = request.files.get("wosFile")
-    openalex_search = request.form.get("searchTerm")
-    output_format = request.form.get("outputFormat")
-    limit = request.form.get("limit", type=int)
+    # Accessing request.form parses the multipart body and may wait for upload.
+    with measure("envio_mesclagem", "recebimento_e_leitura_multipart", bytes=request.content_length or 0):
+        analyse_title = request.form.get("title")
+        scopus_file = request.files.get("scopusFile")
+        wos_file = request.files.get("wosFile")
+        openalex_search = (request.form.get("searchTerm") or "").strip() or None
+        output_format = request.form.get("outputFormat")
+        limit = request.form.get("limit", type=int)
+        full_references = request.form.get("fullReferences") == "true"
+        identify_analysis(title=analyse_title)
 
     if not output_format:
-        raise OutputFormatNotPassed(
-            'The property "outputFormat" is required to generate the output.'
+        current_app.logger.warning(
+            "Envio de processamento sem formato de saída: content_type=%s content_length=%s",
+            request.mimetype,
+            request.content_length,
         )
+        return jsonify({"message": "Não foi possível ler o formato de saída. Verifique o envio e tente novamente."}), 400
     if output_format not in {"scopus", "openalex", "wos"}:
         return make_response(jsonify({"message": "Unsupported output format."}), 400)
 
     source_count = sum(
         bool(source) for source in (scopus_file, wos_file, openalex_search)
     )
-    if source_count <= 1:
-        return make_response(
-            jsonify(
-                {
-                    "message": "Is required two or more databases to realize the concatenation."
-                }
-            ),
-            400,
-        )
+    if source_count == 0:
+        return jsonify({"message": "Selecione pelo menos uma fonte de dados."}), 400
+
+    with measure("envio_mesclagem", "usuario"):
+        current_user = get_jwt_identity()
+        user = db.session.scalars(db.select(Users).where(Users.email == current_user)).one()
 
     if openalex_search and not user.openalex_api_key_encrypted:
         return make_response(jsonify({"message": "OpenAlex API key is required."}), 400)
@@ -202,8 +222,10 @@ def process_files():
             used_bases=used_bases,
             user_id=user.id,
         )
-        db.session.add(analyse)
-        db.session.commit()
+        with measure("envio_mesclagem", "registro_banco"):
+            db.session.add(analyse)
+            db.session.commit()
+            identify_analysis(analysis_id=analyse.id)
 
         input_folder = os.path.join(INPUT_FOLDER, str(analyse.id))
         os.makedirs(input_folder, exist_ok=True)
@@ -211,23 +233,28 @@ def process_files():
         scopus_path = None
         if scopus_file:
             scopus_path = os.path.join(input_folder, "scopus")
-            scopus_file.save(scopus_path)
+            with measure("envio_mesclagem", "salvar_scopus", analise=analyse.id):
+                scopus_file.save(scopus_path, buffer_size=1024 * 1024)
 
         wos_path = None
         if wos_file:
             wos_path = os.path.join(input_folder, "wos")
-            wos_file.save(wos_path)
+            with measure("envio_mesclagem", "salvar_wos", analise=analyse.id):
+                wos_file.save(wos_path, buffer_size=1024 * 1024)
 
-        job = processing_queue.enqueue(
-            "src.tasks.processing.process_analysis",
-            str(analyse.id),
-            scopus_path,
-            wos_path,
-            openalex_search,
-            output_format,
-            limit,
-            input_folder,
-        )
+        with measure("envio_mesclagem", "entrada_na_fila", analise=analyse.id):
+            job = processing_queue.enqueue(
+                "src.tasks.processing.process_analysis",
+                str(analyse.id),
+                scopus_path,
+                wos_path,
+                openalex_search,
+                output_format,
+                limit,
+                input_folder,
+                full_references,
+                job_timeout=86400 if full_references and openalex_search else 600,
+            )
         return make_response(
             jsonify(
                 {

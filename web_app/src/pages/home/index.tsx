@@ -16,8 +16,8 @@ import Head from "next/head";
 import Link from "next/link";
 const features = [
   [
-    "Mesclagem de Bases",
-    "Combine Scopus, Web of Science e OpenAlex em uma base unificada, removendo duplicatas.",
+    "Mesclar ou formatar bases",
+    "Formate uma base ou combine Scopus, Web of Science e OpenAlex, removendo duplicatas.",
     "/mesclagem",
     Database,
     "blue",
@@ -30,8 +30,8 @@ const features = [
     "orange",
   ],
   [
-    "Tesauro de Autores",
-    "Padronize variações de nomes de autores usando um arquivo de tesauro.",
+    "Tesauro de Autores e Palavras-chave",
+    "Padronize nomes de autores e palavras-chave usando arquivos de tesauro.",
     "/tesauro",
     BookBookmark,
     "blue",
@@ -177,7 +177,7 @@ export default function Home() {
                 [
                   "1",
                   "Mesclagem",
-                  "Selecione Scopus, Web of Science e/ou OpenAlex. Escolha pelo menos duas fontes.",
+                  "Selecione uma ou mais fontes entre Scopus, Web of Science e OpenAlex.",
                   "blue",
                 ],
                 [

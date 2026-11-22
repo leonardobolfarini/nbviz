@@ -36,19 +36,21 @@ export default function Tesauro() {
   const [database, setDatabase] = useState<Database>("scopus");
   const [file, setFile] = useState<File | null>(null);
   const [thesaurus, setThesaurus] = useState<File | null>(null);
+  const [keywordsThesaurus, setKeywordsThesaurus] = useState<File | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file || !thesaurus || loading) return;
+    if (!file || (!thesaurus && !keywordsThesaurus) || loading) return;
     setLoading(true);
     setError("");
     setSubmitted(false);
     const data = new FormData();
     data.append("file", file);
-    data.append("thesaurusFile", thesaurus);
+    if (thesaurus) data.append("authorsThesaurusFile", thesaurus);
+    if (keywordsThesaurus) data.append("keywordsThesaurusFile", keywordsThesaurus);
     data.append("databaseType", database);
     try {
       const response = await fetch("/api/proxy/standardize_authors", {
@@ -58,7 +60,7 @@ export default function Tesauro() {
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(
-          body?.message || "Não foi possível padronizar os autores.",
+          body?.message || "Não foi possível aplicar o tesauro.",
         );
       }
       await refreshUser();
@@ -77,19 +79,19 @@ export default function Tesauro() {
   return (
     <MainLayout>
       <Head>
-        <title>NBVIZ | Tesauro de autores</title>
+        <title>NBVIZ | Tesauro de autores e palavras-chave</title>
       </Head>
       <div className="mx-auto max-w-5xl space-y-6">
         <header>
           <div className="flex items-center gap-3">
             <BookBookmark size={30} className="text-blue-600" />
             <h1 className="text-3xl font-bold text-slate-800">
-              Tesauro de autores
+              Tesauro de autores e palavras-chave
             </h1>
           </div>
           <p className="mt-2 text-slate-500">
-            Padronize as variações de nomes dos autores no seu arquivo
-            bibliográfico.
+            Padronize nomes de autores e palavras-chave no seu arquivo bibliográfico.
+            Envie um ou os dois tesauros.
           </p>
         </header>
         <form
@@ -155,17 +157,34 @@ export default function Tesauro() {
               </label>
               <label className="space-y-2 rounded-xl border border-slate-200 p-5">
                 <span className="block font-semibold text-slate-800">
-                  Arquivo de tesauro
+                  Tesauro de autores
                 </span>
                 <span className="block text-sm text-slate-500">
-                  Selecione um arquivo TXT com as substituições.
+                  Arquivo TXT com as substituições de nomes (opcional).
                 </span>
                 <input
                   type="file"
                   accept=".txt,text/plain"
-                  required
                   onChange={(e) => {
                     setThesaurus(e.target.files?.[0] ?? null);
+                    setSubmitted(false);
+                    setError("");
+                  }}
+                  className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700"
+                />
+              </label>
+              <label className="space-y-2 rounded-xl border border-slate-200 p-5">
+                <span className="block font-semibold text-slate-800">
+                  Tesauro de palavras-chave
+                </span>
+                <span className="block text-sm text-slate-500">
+                  Arquivo TXT com as substituições de palavras-chave (opcional).
+                </span>
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  onChange={(e) => {
+                    setKeywordsThesaurus(e.target.files?.[0] ?? null);
                     setSubmitted(false);
                     setError("");
                   }}
@@ -176,7 +195,7 @@ export default function Tesauro() {
             <div className="rounded-lg bg-blue-50 p-4 text-sm text-slate-700">
               <p className="font-semibold text-blue-800">Formato do tesauro</p>
               <p className="mt-1">
-                Em cada linha, informe o nome a manter, seguido de{" "}
+                Nos dois arquivos, em cada linha, informe o termo a manter, seguido de{" "}
                 <code>|</code> e da lista de variações separadas por ponto e
                 vírgula:
               </p>
@@ -199,7 +218,7 @@ export default function Tesauro() {
             </div>
             <button
               type="submit"
-              disabled={!file || !thesaurus}
+              disabled={!file || (!thesaurus && !keywordsThesaurus)}
               className="w-full rounded-lg bg-black px-6 py-4 font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
               {loading ? "Processando..." : "Aplicar tesauro"}
