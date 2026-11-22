@@ -14,11 +14,12 @@ def remove_analysis_file(output_folder, url):
     file_name = os.path.basename(url)
     path = os.path.join(output_folder, file_name)
 
-    try:
-        if os.path.isfile(path):
-            os.remove(path)
-    except FileNotFoundError:
-        pass
+    for candidate in (path, f"{path}.zip"):
+        try:
+            if os.path.isfile(candidate):
+                os.remove(candidate)
+        except FileNotFoundError:
+            pass
 
 
 def delete_expired_analyses(app, output_folder):

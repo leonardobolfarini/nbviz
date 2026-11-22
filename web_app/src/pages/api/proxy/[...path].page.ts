@@ -9,12 +9,16 @@ export const config = {
   },
 };
 
-const REQUEST_HEADERS = ["accept", "content-type", "content-length"];
+const REQUEST_HEADERS = ["accept", "content-type", "content-length", "range", "if-range"];
 const RESPONSE_HEADERS = [
   "cache-control",
   "content-disposition",
   "content-length",
   "content-type",
+  "accept-ranges",
+  "content-range",
+  "etag",
+  "last-modified",
 ];
 
 export default async function handler(

@@ -27,13 +27,17 @@ export function GeneratedFile({
           </span>
         </div>
       </div>
-      <a
-        className="flex items-center justify-center gap-2 rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100"
-        href={href}
-        download={fileName}
-      >
-        <Download size={20} /> Download
-      </a>
+      <div className="flex flex-wrap items-center gap-3">
+        <a
+          className="flex items-center justify-center gap-2 rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100"
+          href={`${href}${href.includes("?") ? "&" : "?"}format=zip`}
+        >
+          <Download size={20} /> Baixar ZIP
+        </a>
+        <a className="text-sm font-medium text-slate-600 hover:text-slate-900" href={href}>
+          Baixar original
+        </a>
+      </div>
     </div>
   );
 }
