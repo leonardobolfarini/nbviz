@@ -83,12 +83,12 @@ wos_to_scopus = {
 }
 
 # Remove duplicatas por DOI, preserva registros sem DOI
-# e aplica deduplicação final por título + ano
+# e aplica deduplicação final por título + ano + tipo de documento
 merged = st.merge_and_process(
     scopus_processed,
     wos_processed,
     mapping=wos_to_scopus,
-    subset_cols=["Title", "Year"]
+    subset_cols=["Title", "Year", "Document Type"]
 )
 ```
 

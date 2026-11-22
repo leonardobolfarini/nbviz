@@ -10,6 +10,7 @@ HEADER_SCOPUS = [
     ("Abstract", 5),
     ("Author Keywords", 6),
     ("References", 7),
+    ("Document Type", 8),
 ]
 
 HEADER_WOS = [
@@ -21,6 +22,7 @@ HEADER_WOS = [
     ("AB", 5),
     ("DE", 6),
     ("CR", 7),
+    ("DT", 8),
 ]
 
 WOS_TO_SCOPUS = {
@@ -32,6 +34,7 @@ WOS_TO_SCOPUS = {
     "AB": "Abstract",
     "DE": "Author Keywords",
     "CR": "References",
+    "DT": "Document Type",
 }
 
 SCOPUS_TO_WOS = {v: k for k, v in WOS_TO_SCOPUS.items()}
@@ -45,6 +48,7 @@ OPENALEX_TO_SCOPUS = {
     "Abstract": "Abstract",
     "Keyword": "Author Keywords",
     "References": "References",
+    "Type": "Document Type",
 }
 
 SCOPUS_TO_OPENALEX = {target: source for source, target in OPENALEX_TO_SCOPUS.items()}
